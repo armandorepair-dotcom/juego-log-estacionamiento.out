@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Bloqueo 3D - Con Voz</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;900&display=swap');
+
+        body {
+            font-family: 'Nunito', sans-serif;
+            background: linear-gradient(135deg, #1e293b, #0f172a, #1e1b4b, #0f172a);
+            background-size: 300% 300%;
+            animation: bgShift 24s ease-in-out infinite;
+            touch-action: none;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        @keyframes bgShift {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        .scene {
+            perspective: 1000px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* ---------- TABLERO (asfalto) ---------- */
+        .board-3d {
+            position: relative;
+            width: 90vmin;
+            max-width: 450px;
+            aspect-ratio: 1 / 1;
+            background-color: #262b36;
+            border-radius: 1rem;
+            transform: rotateX(15deg);
+            transform-style: preserve-3d;
+            box-shadow:
+                0 25px 45px rgba(0,0,0,0.85),
+                0 0 40px rgba(56,189,248,0.12),
+                inset 0 0 0 8px #94a3b8,
+                inset 0 0 0 11px #475569,
+                inset 0 4px 14px rgba(0,0,0,0.6);
+            background-image:
+                radial-gradient(ellipse at 30% 20%, rgba(255,255,255,0.07), transparent 60%),
+                repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 3px),
+                linear-gradient(rgba(250,204,21,0.16) 2px, transparent 2px),
+                linear-gradient(90deg, rgba(250,204,21,0.16) 2px, transparent 2px);
+            background-size: 100% 100%, 100% 100%, calc(100% / 6) calc(100% / 6), calc(100% / 6) calc(100% / 6);
+        }
+        .board-3d.shake { animation: boardShake 0.55s ease-in-out; }
+        @keyframes boardShake {
+            0%, 100% { transform: rotateX(15deg) translate(0, 0); }
+            15% { transform: rotateX(15deg) translate(-5px, 2px); }
+            30% { transform: rotateX(15deg) translate(5px, -2px); }
+            45% { transform: rotateX(15deg) translate(-4px, 1px); }
+            60% { transform: rotateX(15deg) translate(3px, -1px); }
+            80% { transform: rotateX(15deg) translate(-1px, 0); }
+        }
+
+        .exit-lane {
+            position: absolute;
+            left: 0; right: 0;
+            top: calc((100% / 6) * 2);
+            height: calc(100% / 6);
+            background: repeating-linear-gradient(90deg, rgba(34,197,94,0.16) 0 14px, transparent 14px 40px);
+            background-size: 40px 100%;
+            animation: laneFlow 1.2s linear infinite;
+            pointer-events: none;
+        }
+        @keyframes laneFlow { to { background-position-x: 40px; } }
+
+        .exit-door {
+            position: absolute;
+            right: -12px;
+            top: calc((100% / 6) * 2);
+            width: 12px;
+            height: calc(100% / 6);
+            background: #22c55e;
+            border-radius: 0 8px 8px 0;
+            box-shadow: 0 0 15px #22c55e, inset 0 0 5px rgba(255,255,255,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: doorGlow 1.6s ease-in-out infinite;
+        }
+        .exit-door::after {
+            content: '>>';
+            color: white;
+            font-weight: 900;
+            font-size: 1rem;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+            animation: arrowBounce 0.9s ease-in-out infinite;
+        }
+        .exit-door.open { animation: doorFlash 0.2s linear infinite; }
+        @keyframes doorGlow {
+            0%, 100% { box-shadow: 0 0 10px #22c55e, inset 0 0 5px rgba(255,255,255,0.5); }
+            50% { box-shadow: 0 0 28px 6px #4ade80, inset 0 0 8px rgba(255,255,255,0.8); }
+        }
+        @keyframes doorFlash {
+            0%, 100% { background: #22c55e; }
+            50% { background: #fef08a; }
+        }
+        @keyframes arrowBounce {
+            0%, 100% { transform: translateX(-2px); }
+            50% { transform: translateX(5px); }
+        }
+
+        /* ---------- VEHÍCULOS ---------- */
+        .vehicle {
+            position: absolute;
+            container-type: size;
+            cursor: grab;
+            z-index: 10;
+            transition: left 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .vehicle.dragging { transition: none; z-index: 20; cursor: grabbing; }
+
+        .color-target { --c:#ef4444; --d:#991b1b; --l:#fca5a5; }
+        .color-car1   { --c:#3b82f6; --d:#1e40af; --l:#93c5fd; }
+        .color-car2   { --c:#eab308; --d:#a16207; --l:#fde047; }
+        .color-car3   { --c:#10b981; --d:#047857; --l:#6ee7b7; }
+        .color-truck1 { --c:#8b5cf6; --d:#5b21b6; --l:#c4b5fd; }
+        .color-truck2 { --c:#f97316; --d:#9a3412; --l:#fdba74; }
+        .color-truck3 { --c:#06b6d4; --d:#0e7490; --l:#67e8f9; }
+
+        /* capa de rotación: los verticales apuntan hacia abajo */
+        .veh-rot {
+            position: absolute;
+            left: 0; top: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            animation: dropIn 0.65s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+            animation-delay: calc(var(--i, 0) * 70ms);
+        }
+        .vehicle.dir-v .veh-rot {
+            left: 50%; top: 50%;
+            width: 100cqh; height: 100cqw;
+            transform: translate(-50%, -50%) rotate(90deg);
+        }
+        @keyframes dropIn {
+            from { opacity: 0; translate: 0 -70px; scale: 1.35; }
+            to   { opacity: 1; translate: 0 0; scale: 1; }
+        }
+
+        .veh-inner {
+            position: absolute;
+            inset: 0;
+            container-type: size;
+            filter: drop-shadow(0 6px 5px rgba(0,0,0,0.55));
+            transition: scale 0.15s ease-out, filter 0.15s ease-out;
+            animation: rumble 0.35s linear infinite;
+            animation-delay: calc(var(--i, 0) * -90ms);
+        }
+        @keyframes rumble {
+            0%, 100% { translate: 0 0; }
+            25% { translate: 0.4px 0.7px; }
+            50% { translate: -0.4px 0; }
+            75% { translate: 0.3px -0.6px; }
+        }
+        @keyframes glowPulse {
+            0%, 100% { filter: drop-shadow(0 6px 5px rgba(0,0,0,0.55)) drop-shadow(0 0 4px rgba(239,68,68,0.6)); }
+            50% { filter: drop-shadow(0 6px 5px rgba(0,0,0,0.55)) drop-shadow(0 0 14px rgba(255,90,90,1)); }
+        }
+        .is-target .veh-inner {
+            animation: rumble 0.35s linear infinite, glowPulse 1.8s ease-in-out infinite;
+        }
+
+        .vehicle.dragging .veh-inner {
+            scale: 1.05;
+            filter: drop-shadow(0 16px 10px rgba(0,0,0,0.6));
+            animation-duration: 0.12s;
+        }
+        .vehicle.dragging.is-target .veh-inner {
+            filter: drop-shadow(0 16px 10px rgba(0,0,0,0.6)) drop-shadow(0 0 14px rgba(255,90,90,1));
+        }
+
+        /* carrocería */
+        .body {
+            position: absolute;
+            left: 1cqh; right: 1cqh; top: 9cqh; bottom: 9cqh;
+            border-radius: 12cqh 26cqh 26cqh 12cqh;
+            background: linear-gradient(180deg, var(--l) 0%, var(--c) 28%, var(--c) 60%, var(--d) 100%);
+            box-shadow: inset 0 0 0 0.6cqh rgba(255,255,255,0.28), inset 0 -3cqh 4cqh rgba(0,0,0,0.28);
+            overflow: hidden;
+        }
+        .shine {
+            position: absolute; inset: 0;
+            background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,0.5) 50%, transparent 62%);
+            background-size: 260% 100%;
+            background-position: 160% 0;
+            opacity: 0.45;
+            animation: sweep 4s ease-in-out infinite;
+            animation-delay: calc(var(--i, 0) * 350ms);
+        }
+        .is-target .shine { opacity: 0.8; animation-duration: 2.6s; }
+        @keyframes sweep {
+            0% { background-position: 160% 0; }
+            45%, 100% { background-position: -60% 0; }
+        }
+        .stripe {
+            position: absolute; inset: 0;
+            background: linear-gradient(to bottom,
+                transparent 34%, rgba(255,255,255,0.9) 34% 42%,
+                transparent 42% 58%, rgba(255,255,255,0.9) 58% 66%, transparent 66%);
+        }
+
+        /* cristales */
+        .glass, .cab {
+            position: absolute;
+            top: 15cqh; bottom: 15cqh;
+            border-radius: 14cqh;
+            background: linear-gradient(135deg, #0a1428 0%, #1f3d66 55%, #0a1428 100%);
+            box-shadow: inset 0 0 0 0.6cqh rgba(255,255,255,0.18), 0 0 0 0.8cqh rgba(0,0,0,0.25);
+            overflow: hidden;
+        }
+        .glass::after, .cab::after {
+            content: '';
+            position: absolute; top: 0; bottom: 0; left: 62%; width: 14%;
+            background: rgba(255,255,255,0.22);
+            transform: skewX(-18deg);
+        }
+        .glass { left: 58cqh; width: 80cqh; }
+        .glass .roof {
+            position: absolute;
+            left: 18cqh; right: 18cqh; top: 10cqh; bottom: 10cqh;
+            border-radius: 10cqh;
+            background: linear-gradient(180deg, var(--l), var(--c) 45%, var(--d));
+        }
+        .cab { left: calc(100% - 100cqh); width: 54cqh; }
+        .cargo {
+            position: absolute;
+            left: 7cqh; right: 104cqh; top: 13cqh; bottom: 13cqh;
+            border-radius: 6cqh;
+            background:
+                linear-gradient(180deg, rgba(255,255,255,0.35), rgba(255,255,255,0) 45%),
+                repeating-linear-gradient(90deg, rgba(0,0,0,0.16) 0 1.6cqh, transparent 1.6cqh 14cqh),
+                var(--l);
+            border: 0.9cqh solid var(--d);
+            box-shadow: inset 0 -2cqh 3cqh rgba(0,0,0,0.2);
+        }
+
+        /* llantas */
+        .wheel {
+            position: absolute;
+            width: 26cqh; height: 22cqh;
+            border-radius: 6cqh;
+            background: repeating-linear-gradient(90deg, #0b0f19 0 2.5cqh, #2f3a50 2.5cqh 5cqh);
+            box-shadow: 0 0 0 0.5cqh #000;
+        }
+        .wt { top: 1cqh; }
+        .wb { bottom: 1cqh; }
+        .wr { left: 12cqh; }
+        .wr2 { left: 46cqh; }
+        .wf { right: 14cqh; }
+        .vehicle.dragging .wheel,
+        .vehicle.moving .wheel { animation: tread 0.18s linear infinite; }
+        @keyframes tread { to { background-position-x: 5cqh; } }
+
+        /* luces */
+        .light {
+            position: absolute;
+            width: 6cqh; height: 14cqh;
+            border-radius: 3cqh;
+        }
+        .head { right: 2.5cqh; background: #fef9c3; animation: headGlow 1.8s ease-in-out infinite; }
+        .head.hl-t { top: 15cqh; }
+        .head.hl-b { bottom: 15cqh; }
+        @keyframes headGlow {
+            0%, 100% { box-shadow: 0 0 5px 1px rgba(254,240,138,0.6); }
+            50% { box-shadow: 0 0 12px 4px rgba(254,240,138,1); }
+        }
+        .tail { left: 2.5cqh; background: #7f1d1d; box-shadow: 0 0 3px rgba(255,60,60,0.4); }
+        .tail.tl-t { top: 15cqh; }
+        .tail.tl-b { bottom: 15cqh; }
+        .vehicle.dragging .tail {
+            background: #ff4d4d;
+            box-shadow: 0 0 10px 3px rgba(255,60,60,0.95);
+        }
+
+        /* haz de luz */
+        .beam {
+            position: absolute;
+            left: 100%; top: 8%;
+            width: 95cqh; height: 84%;
+            background: linear-gradient(to right, rgba(254,249,195,0.55), rgba(254,249,195,0));
+            clip-path: polygon(0 22%, 100% 0, 100% 100%, 0 78%);
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+        }
+        .is-target .beam { opacity: 0.5; animation: beamPulse 2s ease-in-out infinite; }
+        .vehicle.dragging .beam { opacity: 0.75; }
+        @keyframes beamPulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.65; } }
+
+        /* claxon / luces intermitentes */
+        .vehicle.honk .veh-inner {
+            animation: rumble 0.35s linear infinite, honkJump 0.5s ease-out;
+        }
+        @keyframes honkJump {
+            0% { scale: 1; }
+            25% { scale: 1.1 1.07; }
+            55% { scale: 0.97; }
+            100% { scale: 1; }
+        }
+        .vehicle.honk .light { animation: lightBlink 0.14s steps(2) 5; }
+        @keyframes lightBlink {
+            0%, 100% { background: #fff7a8; box-shadow: 0 0 14px 5px rgba(255,240,120,1); }
+            50% { background: #ff9d1a; box-shadow: 0 0 14px 5px rgba(255,150,30,1); }
+        }
+
+        .beep {
+            position: absolute;
+            z-index: 60;
+            font-weight: 900;
+            font-size: 0.95rem;
+            color: #fde047;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            pointer-events: none;
+            translate: -50% -50%;
+            animation: beepUp 0.8s ease-out forwards;
+        }
+        @keyframes beepUp {
+            from { opacity: 1; translate: -50% -50%; scale: 0.7; }
+            to { opacity: 0; translate: -50% -230%; scale: 1.3; }
+        }
+
+        /* humo del escape */
+        .puff {
+            position: absolute;
+            z-index: 5;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(226,232,240,0.85), rgba(148,163,184,0) 70%);
+            pointer-events: none;
+            translate: -50% -50%;
+            animation: puffOut 0.7s ease-out forwards;
+        }
+        @keyframes puffOut {
+            from { opacity: 0.9; scale: 0.4; }
+            to { opacity: 0; scale: 2.6; translate: calc(-50% + var(--dx)) calc(-50% + var(--dy)); }
+        }
+
+        /* escape ganador */
+        .speed-line {
+            position: absolute;
+            z-index: 8;
+            height: 3px;
+            border-radius: 2px;
+            background: linear-gradient(to left, rgba(255,255,255,0.9), rgba(255,255,255,0));
+            pointer-events: none;
+            animation: speedLine 0.5s ease-out forwards;
+        }
+        @keyframes speedLine {
+            from { opacity: 1; translate: 0 0; }
+            to { opacity: 0; translate: -90px 0; }
+        }
+        .vehicle.escaping .veh-inner {
+            animation: rumble 0.05s linear infinite;
+            filter: drop-shadow(0 8px 6px rgba(0,0,0,0.5)) drop-shadow(0 0 18px rgba(255,120,120,1));
+        }
+        .vehicle.escaping .beam { opacity: 0.9; }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            z-index: 1000;
+        }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .speaking-indicator { animation: pulse-ring 1.5s infinite; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .veh-inner, .shine, .head, .exit-lane, .exit-door, body { animation: none !important; }
+        }
+    </style>
+</head>
+<body class="h-screen w-full flex flex-col text-gray-100">
+
+    <header class="flex-none p-4 flex justify-between items-center bg-slate-800/50 backdrop-blur-md border-b border-slate-700 shadow-md z-50">
+        <div>
+            <h1 class="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-red-400 to-orange-500">
+                Bloqueo 3D
+            </h1>
+            <p id="level-display" class="text-sm font-bold text-slate-300">Nivel 1</p>
+        </div>
+        <div class="flex gap-2">
+            <button id="btn-repeat-voice" onclick="repeatInstruction()" title="Repetir instrucción" aria-label="Repetir instrucción por voz" class="bg-amber-500 hover:bg-amber-600 w-10 h-10 rounded-full font-bold shadow-lg transition-transform active:scale-90 flex justify-center items-center text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
+                </svg>
+            </button>
+            <button id="btn-voice-toggle" onclick="toggleVoice()" title="Activar o silenciar voz" aria-label="Alternar sonido de voz" class="bg-emerald-500 hover:bg-emerald-600 w-10 h-10 rounded-full font-bold shadow-lg transition-transform active:scale-90 flex justify-center items-center text-lg">
+                🔊
+            </button>
+            <button onclick="showHelp()" title="Cómo jugar" aria-label="Ayuda" class="bg-blue-500 hover:bg-blue-600 w-10 h-10 rounded-full font-bold shadow-lg transition-transform active:scale-90 flex justify-center items-center">?</button>
+            <button onclick="resetLevel()" title="Reiniciar nivel" aria-label="Reiniciar nivel" class="bg-red-500 hover:bg-red-600 w-10 h-10 rounded-full font-bold shadow-lg transition-transform active:scale-90 flex justify-center items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd" /></svg>
+            </button>
+        </div>
+    </header>
+
+    <div id="voice-subtitle-bar" class="flex-none bg-slate-900/90 border-b border-slate-700/80 px-4 py-2 text-center text-xs sm:text-sm font-bold text-amber-300 transition-all duration-300">
+        🚗 Ayuda a salir del estacionamiento al carro rojo hacia la salida verde.
+    </div>
+
+    <main class="flex-1 scene bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-slate-700 to-slate-900 overflow-hidden relative">
+        <div id="board" class="board-3d">
+            <div class="exit-lane"></div>
+            <div class="exit-door"></div>
+        </div>
+    </main>
+
+    <footer class="flex-none p-4 bg-slate-800/80 border-t border-slate-700 flex justify-center gap-4">
+        <button onclick="prevLevel()" class="px-6 py-3 bg-slate-600 text-white rounded-lg font-bold shadow-md active:bg-slate-500">
+            &larr; Anterior
+        </button>
+        <button onclick="nextLevel()" class="px-6 py-3 bg-slate-600 text-white rounded-lg font-bold shadow-md active:bg-slate-500">
+            Siguiente &rarr;
+        </button>
+    </footer>
+
+    <div id="modal-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[100] flex justify-center items-center hidden opacity-0 transition-opacity duration-300">
+        <div id="modal-content" class="bg-slate-800 text-white p-8 rounded-3xl max-w-sm w-[90%] text-center shadow-2xl transform scale-95 transition-transform duration-300 border-4 border-slate-600">
+            <h2 id="modal-title" class="text-3xl font-black mb-4 text-green-400"></h2>
+            <div id="modal-body" class="text-lg font-semibold mb-6 text-slate-300 whitespace-pre-line"></div>
+
+            <button id="modal-btn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold text-xl py-4 rounded-xl shadow-[0_6px_0_#166534] active:translate-y-[4px] active:shadow-[0_0px_0_#166534] transition-all">
+                Continuar
+            </button>
+        </div>
+    </div>
+
+<script>
+    (function setupPWA() {
+        try {
+            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="110" fill="#0f172a"/><rect x="76" y="186" width="360" height="140" rx="36" fill="#ef4444"/><rect x="130" y="126" width="220" height="80" rx="24" fill="#fca5a5"/><circle cx="156" cy="336" r="44" fill="#1e293b" stroke="#94a3b8" stroke-width="14"/><circle cx="356" cy="336" r="44" fill="#1e293b" stroke="#94a3b8" stroke-width="14"/></svg>`;
+            const iconUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(iconSvg);
+
+            const manifest = {
+                name: 'Bloqueo 3D - Estacionamiento',
+                short_name: 'Bloqueo 3D',
+                description: 'Ayuda a salir del estacionamiento al carro rojo deslizando los vehículos.',
+                start_url: './',
+                display: 'standalone',
+                orientation: 'portrait',
+                background_color: '#0f172a',
+                theme_color: '#0f172a',
+                icons: [
+                    { src: iconUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                    { src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                ]
+            };
+
+            const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+            const manifestLink = document.createElement('link');
+            manifestLink.rel = 'manifest';
+            manifestLink.href = URL.createObjectURL(manifestBlob);
+            document.head.appendChild(manifestLink);
+
+            if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+                const swCode = `
+                    const CACHE_NAME = 'bloqueo-3d-v5';
+                    self.addEventListener('install', (e) => { self.skipWaiting(); });
+                    self.addEventListener('activate', (e) => { e.waitUntil(clients.claim()); });
+                    self.addEventListener('fetch', (e) => {
+                        e.respondWith(
+                            caches.match(e.request).then((cached) => {
+                                return cached || fetch(e.request).then((response) => {
+                                    if (response && response.status === 200) {
+                                        const copy = response.clone();
+                                        caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
+                                    }
+                                    return response;
+                                }).catch(() => cached);
+                            })
+                        );
+                    });
+                `;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+            }
+        } catch (e) {}
+    })();
+
+    const VoiceSystem = {
+        synth: window.speechSynthesis || null,
+        selectedVoice: null,
+        enabled: true,
+        hasUserInteracted: false,
+        pendingInitialSpeech: false,
+        lastSpokenText: "Ayuda a salir del estacionamiento al carro rojo. Desliza los otros carros para abrirle paso hacia la salida verde.",
+
+        init() {
+            if (!this.synth) return;
+
+            const savedMute = localStorage.getItem('rush_hour_voice_enabled');
+            if (savedMute !== null) {
+                this.enabled = savedMute === 'true';
+            }
+            this.updateToggleUI();
+
+            this.loadVoices();
+            if (typeof this.synth.onvoiceschanged !== 'undefined') {
+                this.synth.onvoiceschanged = () => this.loadVoices();
+            }
+
+            const unlockAudio = () => {
+                if (!this.hasUserInteracted) {
+                    this.hasUserInteracted = true;
+                    if (this.pendingInitialSpeech && this.enabled) {
+                        this.pendingInitialSpeech = false;
+                        this.speak(this.lastSpokenText, true);
+                    }
+                }
+            };
+
+            document.addEventListener('pointerdown', unlockAudio, { once: true });
+            document.addEventListener('touchstart', unlockAudio, { once: true });
+            document.addEventListener('keydown', unlockAudio, { once: true });
+        },
+
+        loadVoices() {
+            if (!this.synth) return;
+            const voices = this.synth.getVoices();
+            if (!voices || voices.length === 0) return;
+
+            let mxVoice = voices.find(v => {
+                const lang = v.lang.toLowerCase().replace('_', '-');
+                return lang === 'es-mx' || lang.includes('es-mx');
+            });
+
+            if (!mxVoice) {
+                mxVoice = voices.find(v =>
+                    v.lang.toLowerCase().startsWith('es') &&
+                    (v.name.toLowerCase().includes('mex') || v.name.toLowerCase().includes('paulina') || v.name.toLowerCase().includes('dalia'))
+                );
+            }
+
+            if (!mxVoice) {
+                mxVoice = voices.find(v => v.lang.toLowerCase().startsWith('es'));
+            }
+
+            this.selectedVoice = mxVoice || null;
+        },
+
+        speak(text, interrupt = true) {
+            if (!text) return;
+            this.lastSpokenText = text;
+
+            const subtitleBar = document.getElementById('voice-subtitle-bar');
+            if (subtitleBar) {
+                subtitleBar.innerText = `🗣️ ${text}`;
+            }
+
+            if (!this.enabled || !this.synth) return;
+
+            if (!this.hasUserInteracted) {
+                this.pendingInitialSpeech = true;
+            }
+
+            try {
+                if (interrupt) {
+                    this.synth.cancel();
+                }
+
+                if (!this.selectedVoice) {
+                    this.loadVoices();
+                }
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'es-MX';
+                if (this.selectedVoice) {
+                    utterance.voice = this.selectedVoice;
+                }
+                utterance.rate = 0.98;
+                utterance.pitch = 1.05;
+
+                const toggleBtn = document.getElementById('btn-voice-toggle');
+                utterance.onstart = () => {
+                    this.pendingInitialSpeech = false;
+                    if (toggleBtn) toggleBtn.classList.add('speaking-indicator');
+                };
+                utterance.onend = () => {
+                    if (toggleBtn) toggleBtn.classList.remove('speaking-indicator');
+                };
+                utterance.onerror = () => {
+                    if (toggleBtn) toggleBtn.classList.remove('speaking-indicator');
+                };
+
+                this.synth.speak(utterance);
+            } catch (err) {
+                console.warn("No se pudo reproducir síntesis de voz:", err);
+            }
+        },
+
+        toggle() {
+            this.hasUserInteracted = true;
+            this.enabled = !this.enabled;
+            localStorage.setItem('rush_hour_voice_enabled', this.enabled.toString());
+            this.updateToggleUI();
+
+            if (!this.enabled && this.synth) {
+                this.synth.cancel();
+            } else if (this.enabled) {
+                this.speak("Voz activada. " + this.lastSpokenText, true);
+            }
+        },
+
+        updateToggleUI() {
+            const btn = document.getElementById('btn-voice-toggle');
+            if (!btn) return;
+            if (this.enabled) {
+                btn.innerText = '🔊';
+                btn.classList.remove('bg-slate-600', 'hover:bg-slate-500');
+                btn.classList.add('bg-emerald-500', 'hover:bg-emerald-600');
+            } else {
+                btn.innerText = '🔇';
+                btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-600', 'speaking-indicator');
+                btn.classList.add('bg-slate-600', 'hover:bg-slate-500');
+            }
+        }
+    };
+
+    function toggleVoice() {
+        VoiceSystem.toggle();
+    }
+
+    function repeatInstruction() {
+        VoiceSystem.hasUserInteracted = true;
+        VoiceSystem.speak(
+            "Ayuda a salir del estacionamiento al carro rojo. Desliza los otros carros para abrirle paso hacia la salida verde.",
+            true
+        );
+    }
+
+    const GRID_SIZE = 6;
+    const GAP_PERCENT = 2;
+
+    const levels = [
+        // Nivel 1 (Muy Fácil)
+        [
+            { id: 'target', x: 1, y: 2, len: 2, dir: 'h', colorClass: 'color-target' },
+            { id: 'c1', x: 0, y: 0, len: 2, dir: 'h', colorClass: 'color-car1' },
+            { id: 'c2', x: 0, y: 1, len: 2, dir: 'v', colorClass: 'color-car2' },
+            { id: 't1', x: 3, y: 1, len: 3, dir: 'v', colorClass: 'color-truck1' },
+            { id: 't2', x: 2, y: 5, len: 3, dir: 'h', colorClass: 'color-truck2' }
+        ],
+        // Nivel 2 (Fácil)
+        [
+            { id: 'target', x: 0, y: 2, len: 2, dir: 'h', colorClass: 'color-target' },
+            { id: 'c1', x: 2, y: 0, len: 2, dir: 'h', colorClass: 'color-car1' },
+            { id: 't1', x: 5, y: 0, len: 3, dir: 'v', colorClass: 'color-truck1' },
+            { id: 'c2', x: 2, y: 1, len: 2, dir: 'v', colorClass: 'color-car2' },
+            { id: 'c3', x: 3, y: 2, len: 2, dir: 'v', colorClass: 'color-car3' },
+            { id: 'c4', x: 1, y: 4, len: 2, dir: 'h', colorClass: 'color-truck3' },
+            { id: 't2', x: 3, y: 5, len: 3, dir: 'h', colorClass: 'color-truck2' }
+        ],
+        // Nivel 3 (Medio)
+        [
+            { id: 'target', x: 0, y: 2, len: 2, dir: 'h', colorClass: 'color-target' },
+            { id: 't1', x: 0, y: 0, len: 3, dir: 'v', colorClass: 'color-truck1' },
+            { id: 'c1', x: 1, y: 0, len: 2, dir: 'h', colorClass: 'color-car1' },
+            { id: 'c2', x: 3, y: 0, len: 2, dir: 'v', colorClass: 'color-car2' },
+            { id: 'c3', x: 4, y: 1, len: 2, dir: 'h', colorClass: 'color-car3' },
+            { id: 't2', x: 2, y: 1, len: 3, dir: 'v', colorClass: 'color-truck2' },
+            { id: 'c4', x: 3, y: 2, len: 2, dir: 'v', colorClass: 'color-truck3' },
+            { id: 'c5', x: 4, y: 3, len: 2, dir: 'v', colorClass: 'color-car1' },
+            { id: 'c6', x: 0, y: 5, len: 2, dir: 'h', colorClass: 'color-car2' }
+        ],
+        // Nivel 4 (Medio-Alto - Modificado con solución verificada)
+        [
+            { id: 'target', x: 1, y: 2, len: 2, dir: 'h', colorClass: 'color-target' },
+            { id: 't1', x: 3, y: 0, len: 3, dir: 'v', colorClass: 'color-truck1' },
+            { id: 't2', x: 0, y: 3, len: 3, dir: 'v', colorClass: 'color-truck2' },
+            { id: 't3', x: 5, y: 1, len: 3, dir: 'v', colorClass: 'color-truck3' },
+            { id: 'c1', x: 0, y: 0, len: 2, dir: 'h', colorClass: 'color-car1' },
+            { id: 'c2', x: 1, y: 1, len: 2, dir: 'h', colorClass: 'color-car2' },
+            { id: 'c3', x: 2, y: 4, len: 2, dir: 'h', colorClass: 'color-car3' },
+            { id: 'c4', x: 4, y: 5, len: 2, dir: 'h', colorClass: 'color-car1' }
+        ],
+        // Nivel 5 (Difícil)
+        [
+            { id: 'target', x: 1, y: 2, len: 2, dir: 'h', colorClass: 'color-target' },
+            { id: 'c1', x: 0, y: 0, len: 2, dir: 'v', colorClass: 'color-car1' },
+            { id: 'c2', x: 1, y: 0, len: 2, dir: 'h', colorClass: 'color-car2' },
+            { id: 'c3', x: 3, y: 0, len: 2, dir: 'h', colorClass: 'color-car3' },
+            { id: 'c4', x: 5, y: 0, len: 2, dir: 'v', colorClass: 'color-truck3' },
+            { id: 't1', x: 3, y: 1, len: 3, dir: 'v', colorClass: 'color-truck1' },
+            { id: 'c5', x: 4, y: 2, len: 2, dir: 'v', colorClass: 'color-car1' },
+            { id: 'c6', x: 1, y: 3, len: 2, dir: 'h', colorClass: 'color-car2' },
+            { id: 't2', x: 0, y: 3, len: 3, dir: 'v', colorClass: 'color-truck2' },
+            { id: 'c7', x: 2, y: 4, len: 2, dir: 'h', colorClass: 'color-car3' },
+            { id: 'c8', x: 4, y: 4, len: 2, dir: 'h', colorClass: 'color-truck3' }
+        ]
+    ];
+
+    let currentLevelIndex = 0;
+    let vehicles = [];
+    let boardGrid = [];
+    let moves = 0;
+    let winning = false;
+    let lastPuff = 0;
+
+    let dragState = { active: false };
+
+    const boardElement = document.getElementById('board');
+    const levelDisplay = document.getElementById('level-display');
+    const modalOverlay = document.getElementById('modal-overlay');
+    const modalContent = document.getElementById('modal-content');
+
+    function updateLevelDisplay() {
+        levelDisplay.innerText = `Nivel ${currentLevelIndex + 1} de ${levels.length} · Movimientos: ${moves}`;
+    }
+
+    function init() {
+        VoiceSystem.init();
+
+        const savedLevel = localStorage.getItem('rush_hour_level');
+        if (savedLevel !== null) {
+            currentLevelIndex = Math.min(parseInt(savedLevel) || 0, levels.length - 1);
+        }
+
+        // Los listeners globales se registran una sola vez
+        document.addEventListener('mousemove', handleDragMove);
+        document.addEventListener('touchmove', handleDragMove, { passive: false });
+        document.addEventListener('mouseup', handleDragEnd);
+        document.addEventListener('touchend', handleDragEnd);
+
+        // De vez en cuando algún carro parpadea y se "sacude" solo
+        setInterval(() => {
+            if (dragState.active || winning || !vehicles.length) return;
+            const v = vehicles[Math.floor(Math.random() * vehicles.length)];
+            const el = document.getElementById(`veh-${v.id}`);
+            if (el) honk(el, false);
+        }, 3800);
+
+        loadLevel(currentLevelIndex, true);
+    }
+
+    function loadLevel(index, isInitialLoad = false, customVoiceMessage = null) {
+        currentLevelIndex = index;
+        moves = 0;
+        winning = false;
+        updateLevelDisplay();
+
+        vehicles = JSON.parse(JSON.stringify(levels[index]));
+
+        buildBoard();
+        updateGrid();
+
+        const door = boardElement.querySelector('.exit-door');
+        if (door) door.classList.remove('open');
+
+        if (customVoiceMessage) {
+            VoiceSystem.speak(customVoiceMessage, true);
+        } else if (isInitialLoad) {
+            VoiceSystem.speak(
+                `Nivel ${index + 1}. Ayuda a salir del estacionamiento al carro rojo. Desliza los otros carros para abrirle paso hacia la salida verde.`,
+                true
+            );
+        } else if (index === 0) {
+            VoiceSystem.speak(
+                "Nivel 1. Ayuda a salir del estacionamiento al carro rojo.",
+                true
+            );
+        } else {
+            VoiceSystem.speak(
+                `Nivel ${index + 1}. Despeja el camino para el carro rojo.`,
+                true
+            );
+        }
+    }
+
+    function vehicleMarkup(v, isTruck) {
+        const wheels = isTruck
+            ? ['wt wr', 'wb wr', 'wt wr2', 'wb wr2', 'wt wf', 'wb wf']
+            : ['wt wr', 'wb wr', 'wt wf', 'wb wf'];
+        const wheelsHtml = wheels.map(c => `<div class="wheel ${c}"></div>`).join('');
+        const stripe = v.id === 'target' ? '<div class="stripe"></div>' : '';
+        const top = isTruck
+            ? '<div class="cargo"></div><div class="cab"></div>'
+            : '<div class="glass"><div class="roof"></div></div>';
+
+        return `
+            <div class="veh-rot"><div class="veh-inner">
+                <div class="beam"></div>
+                ${wheelsHtml}
+                <div class="body">${stripe}<div class="shine"></div></div>
+                ${top}
+                <div class="light head hl-t"></div><div class="light head hl-b"></div>
+                <div class="light tail tl-t"></div><div class="light tail tl-b"></div>
+            </div></div>`;
+    }
+
+    function buildBoard() {
+        boardElement.querySelectorAll('.vehicle, .puff, .beep, .speed-line').forEach(n => n.remove());
+
+        const cellSize = 100 / GRID_SIZE;
+
+        vehicles.forEach((v, i) => {
+            const isTruck = v.len >= 3;
+            const el = document.createElement('div');
+            el.id = `veh-${v.id}`;
+            el.className = `vehicle ${v.colorClass} ${isTruck ? 'truck' : 'sedan'} dir-${v.dir}` +
+                           (v.id === 'target' ? ' is-target' : '');
+            el.style.setProperty('--i', i);
+
+            el.style.left = `${(v.x * cellSize) + (GAP_PERCENT / 2)}%`;
+            el.style.top = `${(v.y * cellSize) + (GAP_PERCENT / 2)}%`;
+
+            if (v.dir === 'h') {
+                el.style.width = `${(v.len * cellSize) - GAP_PERCENT}%`;
+                el.style.height = `${cellSize - GAP_PERCENT}%`;
+            } else {
+                el.style.width = `${cellSize - GAP_PERCENT}%`;
+                el.style.height = `${(v.len * cellSize) - GAP_PERCENT}%`;
+            }
+
+            el.innerHTML = vehicleMarkup(v, isTruck);
+
+            el.addEventListener('mousedown', handleDragStart);
+            el.addEventListener('touchstart', handleDragStart, { passive: false });
+
+            boardElement.appendChild(el);
+        });
+    }
+
+    function updateGrid() {
+        boardGrid = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(null));
+
+        vehicles.forEach(v => {
+            for (let i = 0; i < v.len; i++) {
+                if (v.dir === 'h') {
+                    boardGrid[v.y][v.x + i] = v.id;
+                } else {
+                    boardGrid[v.y + i][v.x] = v.id;
+                }
+            }
+        });
+    }
+
+    function calculateLimits(v) {
+        let minBound = v.dir === 'h' ? v.x : v.y;
+        let maxBound = v.dir === 'h' ? v.x : v.y;
+
+        if (v.dir === 'h') {
+            while (minBound > 0 && boardGrid[v.y][minBound - 1] === null) minBound--;
+            while (maxBound + v.len < GRID_SIZE && boardGrid[v.y][maxBound + v.len] === null) maxBound++;
+        } else {
+            while (minBound > 0 && boardGrid[minBound - 1][v.x] === null) minBound--;
+            while (maxBound + v.len < GRID_SIZE && boardGrid[maxBound + v.len][v.x] === null) maxBound++;
+        }
+
+        return { min: minBound, max: maxBound };
+    }
+
+    function getPointerCoords(e) {
+        if (e.touches && e.touches.length > 0) {
+            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
+    }
+
+    /* ---------- EFECTOS ---------- */
+    function spawnPuff(x, y) {
+        const p = document.createElement('div');
+        p.className = 'puff';
+        const s = 8 + Math.random() * 8;
+        p.style.cssText = `left:${x}px;top:${y}px;width:${s}px;height:${s}px;` +
+                          `--dx:${(Math.random() - 0.5) * 26}px;--dy:${(Math.random() - 0.5) * 26}px`;
+        p.addEventListener('animationend', () => p.remove());
+        boardElement.appendChild(p);
+    }
+
+    function honk(el, withText = true) {
+        if (el.classList.contains('honk')) return;
+        el.classList.add('honk');
+        if (withText) {
+            const b = document.createElement('div');
+            b.className = 'beep';
+            b.textContent = '¡Beep!';
+            b.style.left = (el.offsetLeft + el.offsetWidth / 2) + 'px';
+            b.style.top = (el.offsetTop + el.offsetHeight / 2) + 'px';
+            b.addEventListener('animationend', () => b.remove());
+            boardElement.appendChild(b);
+        }
+        setTimeout(() => el.classList.remove('honk'), 750);
+    }
+
+    /* ---------- ARRASTRE ---------- */
+    function handleDragStart(e) {
+        e.preventDefault();
+        if (winning || dragState.active) return;
+
+        const el = e.target.closest('.vehicle');
+        if (!el) return;
+
+        const id = el.id.replace('veh-', '');
+        const vehicle = vehicles.find(v => v.id === id);
+        if (!vehicle) return;
+
+        const coords = getPointerCoords(e);
+        const boardRect = boardElement.getBoundingClientRect();
+        const cellSizePx = boardRect.width / GRID_SIZE;
+        const limits = calculateLimits(vehicle);
+
+        const initial = vehicle.dir === 'h' ? vehicle.x * cellSizePx : vehicle.y * cellSizePx;
+
+        dragState = {
+            active: true,
+            vehicleId: id,
+            vehicle: vehicle,
+            startX: coords.x,
+            startY: coords.y,
+            dir: vehicle.dir,
+            cellSize: cellSizePx,
+            minPx: limits.min * cellSizePx,
+            maxPx: limits.max * cellSizePx,
+            initialLeft: vehicle.x * cellSizePx,
+            initialTop: vehicle.y * cellSizePx,
+            lastPos: initial,
+            element: el
+        };
+
+        el.classList.add('dragging');
+    }
+
+    function handleDragMove(e) {
+        if (!dragState.active) return;
+        e.preventDefault();
+
+        const coords = getPointerCoords(e);
+        const deltaX = coords.x - dragState.startX;
+        const deltaY = coords.y - dragState.startY;
+
+        let newPos;
+
+        if (dragState.dir === 'h') {
+            newPos = dragState.initialLeft + deltaX;
+            newPos = Math.max(dragState.minPx, Math.min(newPos, dragState.maxPx));
+            dragState.element.style.transform = `translateX(${newPos - dragState.initialLeft}px)`;
+        } else {
+            newPos = dragState.initialTop + deltaY;
+            newPos = Math.max(dragState.minPx, Math.min(newPos, dragState.maxPx));
+            dragState.element.style.transform = `translateY(${newPos - dragState.initialTop}px)`;
+        }
+
+        // humo por el escape al moverse
+        const now = performance.now();
+        if (now - lastPuff > 70 && Math.abs(newPos - dragState.lastPos) > 2) {
+            lastPuff = now;
+            const cell = dragState.cellSize;
+            const v = dragState.vehicle;
+            if (dragState.dir === 'h') {
+                spawnPuff(newPos + cell * 0.1, v.y * cell + cell / 2);
+            } else {
+                spawnPuff(v.x * cell + cell / 2, newPos + cell * 0.1);
+            }
+        }
+        dragState.lastPos = newPos;
+    }
+
+    function handleDragEnd(e) {
+        if (!dragState.active) return;
+
+        const el = dragState.element;
+        const vehicle = vehicles.find(v => v.id === dragState.vehicleId);
+
+        const transformMatrix = window.getComputedStyle(el).transform;
+        let finalDelta = 0;
+
+        if (transformMatrix !== 'none') {
+            const values = transformMatrix.split('(')[1].split(')')[0].split(',');
+            finalDelta = dragState.dir === 'h' ? parseFloat(values[4]) : parseFloat(values[5]);
+        }
+
+        const cellsMoved = Math.round(finalDelta / dragState.cellSize);
+
+        if (dragState.dir === 'h') {
+            vehicle.x += cellsMoved;
+        } else {
+            vehicle.y += cellsMoved;
+        }
+
+        el.classList.remove('dragging');
+        el.style.transform = '';
+
+        const cellPercent = 100 / GRID_SIZE;
+        el.style.left = `${(vehicle.x * cellPercent) + (GAP_PERCENT / 2)}%`;
+        el.style.top = `${(vehicle.y * cellPercent) + (GAP_PERCENT / 2)}%`;
+
+        // las llantas siguen girando mientras se acomoda
+        if (cellsMoved !== 0 || Math.abs(finalDelta) > 3) {
+            el.classList.add('moving');
+            setTimeout(() => el.classList.remove('moving'), 260);
+        }
+
+        // un toque sin arrastrar hace sonar el claxon
+        if (Math.abs(finalDelta) < 3) {
+            honk(el, true);
+        }
+
+        if (cellsMoved !== 0) {
+            moves++;
+            updateLevelDisplay();
+        }
+
+        dragState = { active: false };
+
+        updateGrid();
+        checkWinCondition();
+    }
+
+    function checkWinCondition() {
+        if (winning) return;
+        const target = vehicles.find(v => v.id === 'target');
+        if (target && target.x + target.len === GRID_SIZE) {
+            handleWin();
+        }
+    }
+
+    function handleWin() {
+        winning = true;
+
+        const el = document.getElementById('veh-target');
+        const door = boardElement.querySelector('.exit-door');
+        if (door) door.classList.add('open');
+
+        if (el) {
+            el.classList.add('escaping', 'moving');
+            el.style.transition = 'left 1.1s cubic-bezier(0.55, 0, 0.9, 0.5)';
+            el.style.left = '122%';
+
+            // humo y líneas de velocidad mientras acelera
+            const iv = setInterval(() => {
+                spawnPuff(el.offsetLeft + 4, el.offsetTop + el.offsetHeight / 2);
+                spawnPuff(el.offsetLeft + 4, el.offsetTop + el.offsetHeight / 2 + (Math.random() - 0.5) * 14);
+                const l = document.createElement('div');
+                l.className = 'speed-line';
+                l.style.width = (30 + Math.random() * 40) + 'px';
+                l.style.left = Math.max(0, el.offsetLeft - 10) + 'px';
+                l.style.top = (el.offsetTop + Math.random() * el.offsetHeight) + 'px';
+                l.addEventListener('animationend', () => l.remove());
+                boardElement.appendChild(l);
+            }, 45);
+            setTimeout(() => clearInterval(iv), 1100);
+        }
+
+        boardElement.classList.remove('shake');
+        void boardElement.offsetWidth;
+        boardElement.classList.add('shake');
+        setTimeout(() => boardElement.classList.remove('shake'), 650);
+
+        setTimeout(launchConfetti, 500);
+
+        const nextIdx = currentLevelIndex + 1;
+        if (nextIdx < levels.length) {
+            localStorage.setItem('rush_hour_level', nextIdx.toString());
+            VoiceSystem.speak("¡Excelente! Ayudaste a salir al carro rojo.", true);
+            setTimeout(() => {
+                showModal("¡Bien hecho! 🚗", `Ayudaste a salir al carro rojo del estacionamiento en ${moves} movimientos.`, "Siguiente Nivel", () => loadLevel(nextIdx));
+            }, 1300);
+        } else {
+            VoiceSystem.speak("¡Felicidades! Completaste todos los niveles.", true);
+            setTimeout(() => {
+                showModal("¡Felicidades! 🏆", "¡Has completado todos los niveles!", "Volver a jugar", () => {
+                    localStorage.setItem('rush_hour_level', '0');
+                    loadLevel(0);
+                });
+            }, 1300);
+        }
+    }
+
+    function resetLevel() {
+        loadLevel(currentLevelIndex, false, "Nivel reiniciado.");
+    }
+
+    function prevLevel() {
+        if (currentLevelIndex > 0) loadLevel(currentLevelIndex - 1);
+    }
+
+    function nextLevel() {
+        if (currentLevelIndex < levels.length - 1) loadLevel(currentLevelIndex + 1);
+    }
+
+    function showHelp() {
+        VoiceSystem.hasUserInteracted = true;
+        VoiceSystem.speak(
+            "Ayuda a salir del estacionamiento al carro rojo. Desliza los otros carros para abrirle paso hacia la salida verde.",
+            true
+        );
+        showModal(
+            "Cómo Jugar 🚦",
+            "Ayuda a salir del estacionamiento al carro rojo.\n\nDesliza los otros carros para abrirle paso hacia la salida verde de la derecha. Los vehículos horizontales solo se mueven de lado a lado y los verticales, arriba y abajo.\n\nToca un carro para que haga ¡Beep!",
+            "¡A jugar!",
+            null
+        );
+    }
+
+    let modalCallback = null;
+
+    function showModal(title, body, btnText, callback) {
+        document.getElementById('modal-title').innerText = title;
+        document.getElementById('modal-body').innerText = body;
+
+        const btn = document.getElementById('modal-btn');
+        btn.innerText = btnText;
+
+        modalCallback = callback;
+
+        btn.onclick = () => {
+            closeModal();
+            if (modalCallback) setTimeout(modalCallback, 300);
+        };
+
+        modalOverlay.classList.remove('hidden');
+        setTimeout(() => {
+            modalOverlay.classList.remove('opacity-0');
+            modalContent.classList.remove('scale-95');
+        }, 10);
+    }
+
+    function closeModal() {
+        modalOverlay.classList.add('opacity-0');
+        modalContent.classList.add('scale-95');
+        setTimeout(() => {
+            modalOverlay.classList.add('hidden');
+        }, 300);
+    }
+
+    function launchConfetti() {
+        const colors = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+        for (let i = 0; i < 50; i++) {
+            createParticle(colors[Math.floor(Math.random() * colors.length)]);
+        }
+    }
+
+    function createParticle(color) {
+        const particle = document.createElement('div');
+        particle.className = 'confetti rounded-sm shadow-md';
+        particle.style.backgroundColor = color;
+        particle.style.left = Math.random() * 100 + 'vw';
+        particle.style.top = '-20px';
+        document.body.appendChild(particle);
+
+        let velocityY = Math.random() * 5 + 3;
+        let velocityX = (Math.random() - 0.5) * 6;
+        let rotation = Math.random() * 360;
+        let rotationSpeed = (Math.random() - 0.5) * 15;
+        let posY = -20;
+        let posX = parseFloat(particle.style.left);
+
+        const animate = () => {
+            velocityY += 0.15;
+            posY += velocityY;
+            posX += velocityX;
+            rotation += rotationSpeed;
+
+            particle.style.top = posY + 'px';
+            particle.style.left = posX + 'vw';
+            particle.style.transform = `rotate(${rotation}deg)`;
+
+            if (posY < window.innerHeight) {
+                requestAnimationFrame(animate);
+            } else {
+                particle.remove();
+            }
+        };
+        requestAnimationFrame(animate);
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
